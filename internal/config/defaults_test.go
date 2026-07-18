@@ -298,3 +298,26 @@ func TestDefaultPortConstants(t *testing.T) {
 		t.Error("DefaultPortEnd should be >= DefaultPortStart")
 	}
 }
+
+// ApplyDefaults must never auto-allocate a port for an externally-managed
+// (xray) tunnel: the whole point of that transport is routing to a port
+// something else already owns, so silently picking one from the pool
+// would produce a route to nothing instead of surfacing as the "port is
+// required" validation error it should be.
+func TestApplyDefaults_XrayPortNotAutoAssigned(t *testing.T) {
+	cfg := &Config{
+		Tunnels: []TunnelConfig{
+			{Tag: "xdns", Transport: TransportXray, Domain: "t.example.com"},
+			{Tag: "slip", Transport: TransportSlipstream, Backend: "socks", Domain: "s.example.com"},
+		},
+	}
+
+	cfg.ApplyDefaults()
+
+	if cfg.Tunnels[0].Port != 0 {
+		t.Errorf("xray tunnel Port = %d, want 0 (must not be auto-assigned)", cfg.Tunnels[0].Port)
+	}
+	if cfg.Tunnels[1].Port == 0 {
+		t.Error("slipstream tunnel Port should have been auto-assigned, got 0")
+	}
+}

@@ -415,6 +415,34 @@ func TestValidate_Tunnels(t *testing.T) {
 			},
 			wantErr: "",
 		},
+		{
+			name: "valid xray tunnel",
+			cfg: &Config{
+				Tunnels: []TunnelConfig{
+					{Tag: "tunnel", Transport: TransportXray, Domain: "test.example.com", Port: 6100},
+				},
+			},
+			wantErr: "",
+		},
+		{
+			name: "xray tunnel missing port",
+			cfg: &Config{
+				Tunnels: []TunnelConfig{
+					{Tag: "tunnel", Transport: TransportXray, Domain: "test.example.com"},
+				},
+			},
+			wantErr: "port is required for transport xray",
+		},
+		{
+			name: "xray tunnel with backend set",
+			cfg: &Config{
+				Backends: []BackendConfig{validBackend},
+				Tunnels: []TunnelConfig{
+					{Tag: "tunnel", Transport: TransportXray, Backend: "socks", Domain: "test.example.com", Port: 6100},
+				},
+			},
+			wantErr: "backend must not be set for transport xray",
+		},
 	}
 
 	for _, tt := range tests {

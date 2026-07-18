@@ -82,10 +82,20 @@ type TunnelBuildResult struct {
 	ReadPaths    []string
 	WritePaths   []string
 	BindToPort53 bool
+	// ExternallyManaged is true for transports like TransportXray, where
+	// dnstm only registers the DNS route and never owns a systemd
+	// service/process for the backend - CreateService() is a no-op for
+	// these.
+	ExternallyManaged bool
 }
 
-// CreateService creates a systemd service for the tunnel.
+// CreateService creates a systemd service for the tunnel. A no-op for
+// externally-managed transports (see TunnelBuildResult.ExternallyManaged),
+// since there's no dnstm-owned process to run.
 func (r *TunnelBuildResult) CreateService(serviceName string) error {
+	if r.ExternallyManaged {
+		return nil
+	}
 	cfg := &service.ServiceConfig{
 		Name:             serviceName,
 		Description:      fmt.Sprintf("dnstm tunnel: %s", serviceName),
@@ -111,6 +121,17 @@ func (b *Builder) BuildTunnelService(tunnel *config.TunnelConfig, backend *confi
 
 	result := &TunnelBuildResult{
 		BindToPort53: opts.BindPort == 53,
+	}
+
+	// xray (and any other externally-managed transport) has no
+	// dnstm-owned backend, config directory, or service to build - the
+	// route (tunnel.Domain -> 127.0.0.1:tunnel.Port) is all the router
+	// needs, and something else is responsible for actually listening on
+	// that port. Returning here also avoids dereferencing `backend`
+	// below, which is nil for these tunnels (see validateTunnels).
+	if tunnel.IsExternallyManaged() {
+		result.ExternallyManaged = true
+		return result, nil
 	}
 
 	// Create tunnel config directory

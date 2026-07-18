@@ -7,6 +7,16 @@ const (
 	TransportSlipstream TransportType = "slipstream"
 	TransportDNSTT      TransportType = "dnstt"
 	TransportVayDNS     TransportType = "vaydns"
+	// TransportXray routes matching DNS queries to a port dnstm does not
+	// manage itself - the backend is expected to be an externally-run
+	// process (e.g. Xray-core with a finalmask/xdns-enabled inbound)
+	// already listening on TunnelConfig.Port before dnstm starts routing
+	// to it. Unlike the other transports, dnstm never spawns, owns, or
+	// health-checks this process: there's no binary to download, no
+	// systemd service to create, and no Backend/cert/key config, since
+	// the external process handles its own full proxy stack instead of
+	// dnstm forwarding decrypted traffic to a configured backend.
+	TransportXray TransportType = "xray"
 )
 
 // TunnelConfig configures a DNS tunnel.
@@ -126,12 +136,27 @@ func (t *TunnelConfig) IsVayDNS() bool {
 	return t.Transport == TransportVayDNS
 }
 
+// IsXray returns true if this tunnel routes to an externally-managed
+// Xray-core backend rather than a dnstm-spawned tunnel binary.
+func (t *TunnelConfig) IsXray() bool {
+	return t.Transport == TransportXray
+}
+
+// IsExternallyManaged returns true if dnstm should not spawn, own, or
+// create a systemd service for this tunnel's backend process - it only
+// registers the DNS route and expects something else to already be
+// listening on Port.
+func (t *TunnelConfig) IsExternallyManaged() bool {
+	return t.Transport == TransportXray
+}
+
 // GetTransportTypes returns all available transport types.
 func GetTransportTypes() []TransportType {
 	return []TransportType{
 		TransportSlipstream,
 		TransportDNSTT,
 		TransportVayDNS,
+		TransportXray,
 	}
 }
 
@@ -144,6 +169,8 @@ func GetTransportTypeDisplayName(t TransportType) string {
 		return "DNSTT"
 	case TransportVayDNS:
 		return "VayDNS"
+	case TransportXray:
+		return "Xray (external)"
 	default:
 		return string(t)
 	}

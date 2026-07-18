@@ -38,8 +38,13 @@ func (c *Config) ApplyDefaults() {
 	for i := range c.Tunnels {
 		t := &c.Tunnels[i]
 
-		// Auto-allocate port if not set
-		if t.Port == 0 {
+		// Auto-allocate port if not set - except for externally-managed
+		// transports (xray), where Port must name the exact port the
+		// external process is already listening on. Auto-assigning one
+		// here would silently produce a route to a port nothing is
+		// actually bound to, instead of surfacing as the "port is
+		// required" validation error it should be.
+		if t.Port == 0 && !t.IsExternallyManaged() {
 			t.Port = allocatePort(usedPorts)
 			usedPorts[t.Port] = true
 		}
