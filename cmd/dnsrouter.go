@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 
 	"github.com/net2share/dnstm/internal/config"
@@ -19,6 +20,8 @@ var dnsrouterCmd = &cobra.Command{
 	Hidden: true,
 }
 
+var dnsrouterServeConfigDir string
+
 var dnsrouterServeCmd = &cobra.Command{
 	Use:   "serve",
 	Short: "Start the DNS router server",
@@ -27,11 +30,17 @@ var dnsrouterServeCmd = &cobra.Command{
 
 func init() {
 	rootCmd.AddCommand(dnsrouterCmd)
+	// Lets deployments that keep dnstm's config outside the compiled-in
+	// /etc/dnstm default (e.g. Hiddify Manager, which renders
+	// config.json into its own managed directory tree) point serve at
+	// it directly, instead of silently falling back to config.Load()'s
+	// hardcoded path.
+	dnsrouterServeCmd.Flags().StringVarP(&dnsrouterServeConfigDir, "config-dir", "C", config.ConfigDir, "Directory containing config.json")
 	dnsrouterCmd.AddCommand(dnsrouterServeCmd)
 }
 
 func runDNSRouterServe(cmd *cobra.Command, args []string) error {
-	cfg, err := config.Load()
+	cfg, err := config.LoadFromPath(filepath.Join(dnsrouterServeConfigDir, config.ConfigFile))
 	if err != nil {
 		return fmt.Errorf("failed to load config: %w", err)
 	}
