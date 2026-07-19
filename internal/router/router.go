@@ -197,6 +197,9 @@ func (r *Router) AddTunnel(cfg *config.TunnelConfig) error {
 	}
 
 	if cfg.Port == 0 {
+		if cfg.IsExternallyManaged() {
+			return fmt.Errorf("tunnel %s: port is required for transport %s (dnstm does not manage or auto-assign it)", cfg.Tag, cfg.Transport)
+		}
 		cfg.Port = r.config.AllocateNextPort()
 	}
 

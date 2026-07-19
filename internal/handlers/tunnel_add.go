@@ -351,29 +351,43 @@ func addTunnelNonInteractive(ctx *actions.Context, cfg *config.Config) error {
 	port := ctx.GetInt("port")
 	mtu := ctx.GetInt("mtu")
 
-	if transportStr == "" || backendTag == "" || domain == "" {
+	transportType := config.TransportType(transportStr)
+
+	// xray tunnels route to an externally-managed backend (see
+	// config.TunnelConfig.IsExternallyManaged) - there's no dnstm backend
+	// to select, but --port is mandatory since dnstm can't auto-assign a
+	// port for a process it doesn't start itself.
+	if transportType == config.TransportXray {
+		if domain == "" || port == 0 {
+			return fmt.Errorf("--domain and --port flags are required for transport xray\n\nUsage: dnstm tunnel add --transport xray -d DOMAIN --port PORT [-t TAG]")
+		}
+		if backendTag != "" {
+			return fmt.Errorf("--backend must not be set for transport xray (it has no dnstm-managed backend)")
+		}
+	} else if transportStr == "" || backendTag == "" || domain == "" {
 		return fmt.Errorf("--transport, --backend, and --domain flags are required\n\nUsage: dnstm tunnel add --transport TYPE -b BACKEND -d DOMAIN [-t TAG]")
 	}
 
-	transportType := config.TransportType(transportStr)
-
 	// Validate transport type
-	if transportType != config.TransportSlipstream && transportType != config.TransportDNSTT && transportType != config.TransportVayDNS {
-		return fmt.Errorf("invalid transport type: %s (must be slipstream, dnstt, or vaydns)", transportType)
+	if transportType != config.TransportSlipstream && transportType != config.TransportDNSTT && transportType != config.TransportVayDNS && transportType != config.TransportXray {
+		return fmt.Errorf("invalid transport type: %s (must be slipstream, dnstt, vaydns, or xray)", transportType)
 	}
 
-	// Validate backend exists and is compatible
-	backend := cfg.GetBackendByTag(backendTag)
-	if backend == nil {
-		return actions.BackendNotFoundError(backendTag)
-	}
+	var backend *config.BackendConfig
+	if transportType != config.TransportXray {
+		// Validate backend exists and is compatible
+		backend = cfg.GetBackendByTag(backendTag)
+		if backend == nil {
+			return actions.BackendNotFoundError(backendTag)
+		}
 
-	// Check transport-backend compatibility
-	if (transportType == config.TransportDNSTT || transportType == config.TransportVayDNS) && backend.Type == config.BackendShadowsocks {
-		return actions.NewActionError(
-			"incompatible transport and backend",
-			fmt.Sprintf("%s transport does not support Shadowsocks backend", config.GetTransportTypeDisplayName(transportType)),
-		)
+		// Check transport-backend compatibility
+		if (transportType == config.TransportDNSTT || transportType == config.TransportVayDNS) && backend.Type == config.BackendShadowsocks {
+			return actions.NewActionError(
+				"incompatible transport and backend",
+				fmt.Sprintf("%s transport does not support Shadowsocks backend", config.GetTransportTypeDisplayName(transportType)),
+			)
+		}
 	}
 
 	// Get tag from --tag/-t flag, or auto-generate
@@ -619,10 +633,15 @@ func createTunnel(ctx *actions.Context, tunnelCfg *config.TunnelConfig, cfg *con
 		}
 	}
 
-	// Get backend for service creation
-	backend := cfg.GetBackendByTag(tunnelCfg.Backend)
-	if backend == nil {
-		return actions.BackendNotFoundError(tunnelCfg.Backend)
+	// Get backend for service creation - xray tunnels have none (see
+	// config.TunnelConfig.IsExternallyManaged); createTunnelService/
+	// BuildTunnelService handle a nil backend correctly for that case.
+	var backend *config.BackendConfig
+	if !tunnelCfg.IsExternallyManaged() {
+		backend = cfg.GetBackendByTag(tunnelCfg.Backend)
+		if backend == nil {
+			return actions.BackendNotFoundError(tunnelCfg.Backend)
+		}
 	}
 
 	if err := createTunnelService(tunnelCfg, backend, serviceMode); err != nil {

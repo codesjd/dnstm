@@ -9,6 +9,7 @@ A CLI tool to deploy and manage DNS tunnel servers on Linux. Run single tunnels 
 | **VayDNS**     | Next-gen DNS tunnel with Curve25519 keys and KCP |
 | **DNSTT**      | Classic DNS tunnel using Curve25519 keys         |
 | **Slipstream** | High-performance DNS tunnel with TLS encryption  |
+| **Xray**       | Routes to an externally-managed backend - see [External (Xray) Transport](#external-xray-transport) below |
 
 ## Supported Backends
 
@@ -18,6 +19,8 @@ A CLI tool to deploy and manage DNS tunnel servers on Linux. Run single tunnels 
 | **SSH**         | Forward to local SSH server       | Slipstream, DNSTT, VayDNS |
 | **Shadowsocks** | Encrypted proxy via SIP003 plugin | Slipstream only           |
 | **Custom**      | Forward to any TCP address        | Slipstream, DNSTT, VayDNS |
+
+> **Note:** The `xray` transport has no backend at all - see below.
 
 ## Features
 
@@ -132,6 +135,11 @@ sudo dnstm tunnel add -t vaydns-socks --transport vaydns --backend socks --domai
 # Add vaydns tunnel with dnstt-compatible wire format
 sudo dnstm tunnel add -t vaydns-compat --transport vaydns --backend socks --domain t5.example.com --dnstt-compat
 
+# Route to an externally-managed backend (e.g. Xray-core with a
+# finalmask/xdns-enabled inbound already listening on 127.0.0.1:6100) -
+# no --backend, dnstm only registers the DNS route
+sudo dnstm tunnel add -t xray-xdns --transport xray --domain t7.example.com --port 6100
+
 # Add slipstream + custom backend (e.g., MTProto proxy)
 sudo dnstm backend add -t mtproto --type custom --address 127.0.0.1:8443
 sudo dnstm tunnel add -t slip-mtproto --transport slipstream --backend mtproto --domain t6.example.com
@@ -231,6 +239,12 @@ Example `config.json` (certs/keys auto-generated when paths are omitted):
       "backend": "mtproto",
       "domain": "t6.example.com",
       "port": 5315
+    },
+    {
+      "tag": "xray-xdns",
+      "transport": "xray",
+      "domain": "t7.example.com",
+      "port": 6100
     }
   ],
   "route": {
@@ -238,6 +252,44 @@ Example `config.json` (certs/keys auto-generated when paths are omitted):
     "default": "slip-socks"
   }
 }
+```
+
+### External (Xray) Transport
+
+The `xray` transport doesn't run or manage a tunnel process itself - it just
+adds a domain-suffix route in the DNS router that forwards matching queries
+to `127.0.0.1:<port>`. Use it when the actual tunnel endpoint is something
+dnstm doesn't own, most commonly Xray-core with a
+[`finalmask`](https://xtls.github.io/config/transports/finalmask.html)
+`xdns` mask configured on one of its own inbounds.
+
+This works because dnstm's DNS router (`dnstm dnsrouter serve`) only ever
+looks at `tunnel.Domain` and `tunnel.Port` to build its routing table - it
+never inspects `tunnel.Transport` or the packet payload. Any UDP listener
+that speaks raw DNS packets in and out on that port is a valid backend,
+regardless of which tool put it there.
+
+Practical implications of "externally-managed":
+
+- **No `--backend`.** There's nothing for dnstm to forward de-tunneled
+  traffic to - the external process (Xray-core) handles routing/auth/proxying
+  entirely on its own.
+- **`--port` is required and never auto-assigned.** dnstm has no way to
+  know what port the external process is listening on, so leaving it out
+  is a configuration error, not something to default.
+- **No systemd service, no binary download, no cert/key generation.**
+  `dnstm tunnel add`/`tunnel remove` only ever touch `/etc/dnstm/config.json`
+  for this transport - starting, stopping, and configuring the actual
+  backend process is entirely the external tool's responsibility.
+- **`dnstm tunnel status`/`tunnel logs` won't reflect the backend's real
+  state** - dnstm doesn't own a service to check, so these currently just
+  report "not installed" for xray tunnels. Check the external process's own
+  status/logs (e.g. `systemctl status <your-xray-service>`) instead.
+
+```bash
+# Xray-core is already running its own systemd unit with an xdns-enabled
+# inbound listening on 127.0.0.1:6100 - just register the route:
+sudo dnstm tunnel add -t xray-xdns --transport xray --domain t7.example.com --port 6100
 ```
 
 ### Share with Client

@@ -48,6 +48,7 @@ const (
 	TransportSlipstream = config.TransportSlipstream
 	TransportDNSTT      = config.TransportDNSTT
 	TransportVayDNS     = config.TransportVayDNS
+	TransportXray       = config.TransportXray
 )
 
 // CertConfig holds certificate paths and fingerprint.

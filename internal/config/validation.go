@@ -109,27 +109,41 @@ func (c *Config) validateTunnels() error {
 			return fmt.Errorf("tunnel '%s': transport is required", t.Tag)
 		}
 
-		if t.Transport != TransportSlipstream && t.Transport != TransportDNSTT && t.Transport != TransportVayDNS {
+		if t.Transport != TransportSlipstream && t.Transport != TransportDNSTT && t.Transport != TransportVayDNS && t.Transport != TransportXray {
 			return fmt.Errorf("tunnel '%s': unknown transport %s", t.Tag, t.Transport)
-		}
-
-		if t.Backend == "" {
-			return fmt.Errorf("tunnel '%s': backend is required", t.Tag)
 		}
 
 		if t.Domain == "" {
 			return fmt.Errorf("tunnel '%s': domain is required", t.Tag)
 		}
 
-		// Check backend reference
-		backend := c.GetBackendByTag(t.Backend)
-		if backend == nil {
-			return fmt.Errorf("tunnel '%s': backend '%s' not found", t.Tag, t.Backend)
-		}
+		// xray tunnels route to an externally-managed backend (see
+		// TunnelConfig.IsExternallyManaged) - there's no dnstm-owned
+		// Backend/cert/key config to validate, but Port is mandatory
+		// since dnstm can't auto-assign a port for a process it doesn't
+		// start itself.
+		if t.IsExternallyManaged() {
+			if t.Backend != "" {
+				return fmt.Errorf("tunnel '%s': backend must not be set for transport %s (it has no dnstm-managed backend)", t.Tag, t.Transport)
+			}
+			if t.Port == 0 {
+				return fmt.Errorf("tunnel '%s': port is required for transport %s (dnstm does not manage or auto-assign it)", t.Tag, t.Transport)
+			}
+		} else {
+			if t.Backend == "" {
+				return fmt.Errorf("tunnel '%s': backend is required", t.Tag)
+			}
 
-		// Check transport-backend compatibility
-		if err := validateTransportBackendCompatibility(t.Transport, backend.Type); err != nil {
-			return fmt.Errorf("tunnel '%s': %w", t.Tag, err)
+			// Check backend reference
+			backend := c.GetBackendByTag(t.Backend)
+			if backend == nil {
+				return fmt.Errorf("tunnel '%s': backend '%s' not found", t.Tag, t.Backend)
+			}
+
+			// Check transport-backend compatibility
+			if err := validateTransportBackendCompatibility(t.Transport, backend.Type); err != nil {
+				return fmt.Errorf("tunnel '%s': %w", t.Tag, err)
+			}
 		}
 
 		// Check port uniqueness (if port is set)
